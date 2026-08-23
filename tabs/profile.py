@@ -195,6 +195,9 @@ def _render_correlation_heatmap(data):
     col_order = data["col_order"]
     n_cols = data["n_cols"]
 
+    if data.get("is_sampled"):
+        st.caption(f"Computed on a {data['sample_size']:,} row sample for performance.")
+
     chart = {
         "mark": "rect",
         "data": {"values": data["rows"]},
@@ -245,14 +248,10 @@ def _render_correlation_heatmap(data):
         },
     }
     # only show text labels when the grid is small enough to be readable
-    if n_cols <= 12:
-        final_chart = {
-            "layer": [chart, text_layer],
-            "width": "container",
-            "height": max(200, 36 * n_cols),
-        }
-    else:
-        final_chart = chart
+    final_chart = (
+        {"layer": [chart, text_layer], "width": "container", "height": max(200, 36 * n_cols)}
+        if n_cols <= 12 else chart
+    )
     st.vega_lite_chart(final_chart, use_container_width=True)
 
     # surface the strongest off diagonal pairs as a quick summary
@@ -355,8 +354,20 @@ def render(tab, cdf, mode="Simple"):
                         "Kendall is also rank based and more robust on small datasets."
                     ),
                 )
-                corr_data = get_correlation_data(df_key, cdf, method=corr_method)
-                _render_correlation_heatmap(corr_data)
+                # correlation is only computed when user explicitly clicks the button
+                # this prevents it from blocking page load on large files
+                corr_key = f"corr_computed_{df_key}_{corr_method}"
+                if not st.session_state.get(corr_key):
+                    st.write("Correlation computation can be slow on wide datasets.")
+                    if st.button("Compute Correlation", key="corr_btn", type="primary"):
+                        st.session_state[corr_key] = True
+                        st.rerun()
+                else:
+                    corr_data = get_correlation_data(df_key, cdf, method=corr_method)
+                    _render_correlation_heatmap(corr_data)
+                    if st.button("Recompute", key="corr_recompute_btn"):
+                        st.session_state[corr_key] = False
+                        st.rerun()
 
         st.divider()
 
