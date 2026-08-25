@@ -12,7 +12,7 @@ def _ensure_dir():
     os.makedirs(PERSIST_DIR, exist_ok=True)
 
 # builds a session key from filename and file size
-# file_id from streamlit changes on every reload so it cannot be used
+# file id from Streamlit changes on every reload so it cannot be used
 # filename plus size is stable as long as the user uploads the same file
 def make_stable_file_key(filename: str, file_bytes: bytes) -> str:
     size = len(file_bytes)
@@ -34,15 +34,16 @@ def _cleanup_old_sessions():
     except Exception:
         pass
 
-# saves current df, original df, and history to disk under the users home dir
-# home dir works on both windows and linux
-# pickle is used because it handles pandas dataframes natively and is fast
-# only the last max_history_steps entries are kept to cap file size
-def save_session(stable_key: str, current_df: pd.DataFrame, history: list, original_df: pd.DataFrame):
+def save_session(stable_key: str, current_df: pd.DataFrame, history: list, original_df: pd.DataFrame, redo_stack: list = None):
+    # saves current df original df history and redo stack to disk under the users home dir
+    # home dir works on both Windows and Linux
+    # pickle is used because it handles pandas DataFrames natively and is fast
+    # only the last MAX HISTORY STEPS entries are kept to cap file size
     _ensure_dir()
     path = _session_path(stable_key)
     try:
         trimmed_history = history[-MAX_HISTORY_STEPS:]
+        trimmed_redo = redo_stack[-MAX_HISTORY_STEPS:] if redo_stack else []
         payload = {
             "stable_key": stable_key,
             "saved_at": time.time(),
@@ -50,15 +51,16 @@ def save_session(stable_key: str, current_df: pd.DataFrame, history: list, origi
             "original_df": original_df,
             "history": trimmed_history,
             "history_len": len(trimmed_history),
+            "redo_stack": trimmed_redo,
         }
         with open(path, "wb") as f:
             pickle.dump(payload, f)
     except Exception:
         pass
 
-# returns saved session dict or none if nothing exists or file is unreadable
-# dict keys: current_df, original_df, history, history_len, saved_at
 def load_session(stable_key: str):
+    # returns saved session dict or None if nothing exists or file is unreadable
+    # dict keys current df original df history history len redo stack saved at
     path = _session_path(stable_key)
     if not os.path.exists(path):
         return None
@@ -71,9 +73,9 @@ def load_session(stable_key: str):
     except Exception:
         return None
 
-# wipes the persisted session for this key
-# called when user picks start fresh or resets data
 def delete_session(stable_key: str):
+    # wipes the persisted session for this key
+    # called when user picks start fresh or resets data
     path = _session_path(stable_key)
     try:
         if os.path.exists(path):
@@ -84,8 +86,8 @@ def delete_session(stable_key: str):
 def session_exists(stable_key: str) -> bool:
     return os.path.exists(_session_path(stable_key))
 
-# returns a human readable string like 3 minutes ago or 2 hours ago
 def format_saved_time(saved_at: float) -> str:
+    # returns a human readable string like 3 minutes ago or 2 hours ago
     delta = time.time() - saved_at
     if delta < 60:
         return "just now"

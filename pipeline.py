@@ -7,9 +7,8 @@ def snapshot():
     return st.session_state.current_df.copy()
 
 # saves the current session to disk after every mutating operation
-# runs only when a persist key is set, which happens after init_state
-# the save is called after the mutation is committed to session state
-# so the file on disk always reflects the latest state
+# runs only when a persist key is set which happens after init state
+# the save is called after the mutation is committed to session state so the file on disk always reflects the latest state
 def _autosave():
     persist_key = st.session_state.get("_persist_key")
     if not persist_key:
@@ -21,6 +20,7 @@ def _autosave():
             current_df=st.session_state.current_df,
             history=st.session_state.get("history", []),
             original_df=st.session_state.get("original_df", st.session_state.current_df),
+            redo_stack=st.session_state.get("redo_stack", [])
         )
     except Exception:
         pass
@@ -30,20 +30,52 @@ def commit_history(label, snap):
     """Commits a previously taken snapshot to history. Only call this after the operation succeeds."""
     if "history" not in st.session_state:
         st.session_state.history = []
+    if "redo_stack" not in st.session_state:
+        st.session_state.redo_stack = []
     if len(st.session_state.history) >= 20:
         st.session_state.history.pop(0)
     st.session_state.history.append({"label": label, "df": snap})
     st.session_state["history_len"] = st.session_state.get("history_len", 0) + 1
+
+    # clears redo stack because a new action creates a new timeline
+    st.session_state.redo_stack.clear()
     _autosave()
 
 # restore previous state
 def undo_last():
     if st.session_state.get("history"):
+        if "redo_stack" not in st.session_state:
+            st.session_state.redo_stack = []
+
         last = st.session_state.history.pop()
+
+        # saves the current state before we overwrite it so we can redo it later
+        st.session_state.redo_stack.append({
+            "label": last["label"],
+            "df": st.session_state.current_df.copy()
+        })
+
         st.session_state.current_df = last["df"]
         st.session_state["history_len"] = st.session_state.get("history_len", 0) + 1
         _autosave()
         return last["label"]
+    return None
+
+# applies the last undone action from the redo stack and moves it back to history
+def redo_action():
+    if st.session_state.get("redo_stack"):
+        next_action = st.session_state.redo_stack.pop()
+
+        # pushes current state back to history before we apply the redone state
+        st.session_state.history.append({
+            "label": next_action["label"],
+            "df": st.session_state.current_df.copy()
+        })
+
+        st.session_state.current_df = next_action["df"]
+        st.session_state["history_len"] = st.session_state.get("history_len", 0) + 1
+        _autosave()
+        return next_action["label"]
     return None
 
 # save history labels as a small portable recipe file
@@ -91,7 +123,7 @@ def import_pipeline_json(json_bytes, df, settings):
         elif label == "Clean String Edges" or label.startswith("Fix: clean_edges"):
             tmp = clean_string_edges(tmp, threshold=0.7)
             applied.append(label)
-        elif label == "Smart Column Cleaner" or label.startswith("Fix: convert_"):
+        elif label == "Smart Column Cleaner" or label.startswith("Fix: convert"):
             tmp = smart_column_cleaner(tmp, conversion_threshold=conversion_threshold)
             applied.append(label)
         elif label == "Handle Missing Values" or label.startswith("Fix: handle_missing"):
@@ -137,11 +169,11 @@ def build_pipeline_script(history):
 
         elif label == "Clean String Edges" or label.startswith("Fix: clean_edges"):
             lines.append("for col in df.select_dtypes(include='object').columns:")
-            lines.append("    df[col] = df[col].astype(str).str.replace(r'^\\W+', '', regex=True).str.replace(r'\\W+$', '', regex=True)")
+            lines.append("    df[col] = df[col].astype(str).str.replace(r'^\W+', '', regex=True).str.replace(r'\W+$', '', regex=True)")
 
-        elif label == "Smart Column Cleaner" or label.startswith("Fix: convert_"):
+        elif label == "Smart Column Cleaner" or label.startswith("Fix: convert"):
             lines.append("for col in df.select_dtypes(include='object').columns:")
-            lines.append("    cleaned = df[col].str.replace(r'[^\\d.\\-]', '', regex=True)")
+            lines.append("    cleaned = df[col].str.replace(r'[^\d.\-]', '', regex=True)")
             lines.append("    converted = pd.to_numeric(cleaned, errors='coerce')")
             lines.append("    if converted.notna().mean() > 0.6:")
             lines.append("        df[col] = converted")
@@ -187,7 +219,7 @@ def build_pipeline_script(history):
         elif label.startswith("Split column"):
             lines.append("# split column, update col name and delimiter below")
             lines.append("# parts = df['col'].str.split('delimiter', expand=True)")
-            lines.append("# df['part1'] = parts[0]")
+            lines.append("# df['part1'] = parts")
             lines.append("# df['part2'] = parts[1]")
 
         elif label.startswith("Merge columns into"):
@@ -198,12 +230,12 @@ def build_pipeline_script(history):
             lines.append("# df = df.rename(columns={'old_name': 'new_name'})")
 
         elif label == "Validate Email":
-            lines.append("pattern = r'^[\\w\\.\\+\\-]+@[\\w\\-]+\\.[a-zA-Z]{2,}$'")
+            lines.append("pattern = r'^[\w\.\+\-]+@[\w\-]+\.[a-zA-Z]{2,}$'")
             lines.append("# df['email_valid'] = df['email_col'].astype(str).str.match(pattern)")
 
         elif label == "Standardize Phone":
             lines.append("def standardize_phone(val):")
-            lines.append("    digits = re.sub(r'\\D', '', str(val))")
+            lines.append("    digits = re.sub(r'\D', '', str(val))")
             lines.append("    if len(digits) == 10: return f'+1{digits}'")
             lines.append("    elif len(digits) >= 7: return f'+{digits}'")
             lines.append("    return float('nan')")
