@@ -4,15 +4,15 @@ import streamlit as st
 from cleaning import (
     apply_type_suggestions,
     clean_string_edges,
-    drop_duplicate_columns,
-    drop_duplicate_rows,
+    remove_duplicate_columns,
+    remove_duplicate_rows,
     find_and_replace,
     merge_columns,
     missing_value_handler,
     rename_columns,
     smart_column_cleaner,
     split_column,
-    stripping_whitespace,
+    strip_whitespace,
 )
 from cache import get_type_suggestions
 from nl_cleaner import render_nl_cleaner
@@ -81,7 +81,7 @@ def _render_basic_cleaning(cdf):
                 _snap = snapshot()
                 n_rows = len(cdf)
                 with st.spinner(f"Stripping whitespace across {n_rows:,} rows..."):
-                    result = stripping_whitespace(cdf)
+                    result = strip_whitespace(cdf)
                 total_changed, cols_changed = _count_whitespace_changes(cdf, result)
                 st.session_state.current_df = result
                 commit_history("Strip Whitespace", _snap)
@@ -103,7 +103,7 @@ def _render_basic_cleaning(cdf):
                 _snap = snapshot()
                 before = len(cdf)
                 with st.spinner(f"Scanning {before:,} rows for duplicates..."):
-                    result = drop_duplicate_rows(cdf)
+                    result = remove_duplicate_rows(cdf)
                 dropped = before - len(result)
                 st.session_state.current_df = result
                 commit_history("Drop Duplicate Rows", _snap)
@@ -126,7 +126,7 @@ def _render_basic_cleaning(cdf):
                 _snap = snapshot()
                 before = cdf.shape[1]
                 with st.spinner("Scanning for duplicate columns..."):
-                    result = drop_duplicate_columns(cdf)
+                    result = remove_duplicate_columns(cdf)
                 dropped = before - result.shape[1]
                 st.session_state.current_df = result
                 commit_history("Drop Duplicate Columns", _snap)

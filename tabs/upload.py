@@ -6,7 +6,7 @@ def render(tab):
         st.subheader("Advanced Data Cleaning Pipeline")
         st.caption(
             "Upload a CSV or Excel file to get started. "
-            "[Test CSV on GitHub](https://github.com/alinashahid07/data_cleaning/blob/main/test_data.csv)"
+            "[Test CSV on GitHub](https://github.com/Aneezakiran07/Data-Pipelining)"
         )
         st.write("")
         st.file_uploader(

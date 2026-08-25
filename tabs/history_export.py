@@ -7,6 +7,7 @@ from pipeline import (
     export_pipeline_json,
     import_pipeline_json,
     undo_last,
+    redo_action,
 )
 from reporting import build_report_pdf
 
@@ -24,6 +25,7 @@ def _render_reset():
         st.session_state.current_df = st.session_state.original_df.copy()
         st.session_state.selected_columns = {}
         st.session_state.history = []
+        st.session_state.redo_stack = []
         st.session_state["history_len"] = st.session_state.get("history_len", 0) + 1
         st.session_state.last_success_msg = "Data reset to original."
         st.rerun()
@@ -72,7 +74,7 @@ def _render_download(cdf):
 
 def _render_history(hist):
     st.subheader("Cleaning History")
-    if not hist:
+    if not hist and not st.session_state.get("redo_stack"):
         st.caption("No operations recorded yet. Every cleaning action is saved here.")
         return
     st.caption(f"{len(hist)} operation(s) recorded. Max 20 steps kept.")
@@ -82,16 +84,25 @@ def _render_history(hist):
             f"{step['df'].shape[0]} rows by {step['df'].shape[1]} cols"
         )
     st.write("")
-    h1, h2 = st.columns(2)
+    h1, h2, h3 = st.columns(3)
     with h1:
-        if st.button("Undo Last Step", key="undo_btn", type="primary", use_container_width=True):
+        can_undo = len(hist) > 0
+        if st.button("Undo Last Step", key="undo_btn", disabled=not can_undo, type="primary", use_container_width=True):
             label = undo_last()
             if label:
                 st.session_state.last_success_msg = f"Undone: {label}"
-            st.rerun()
+                st.rerun()
     with h2:
+        can_redo = len(st.session_state.get("redo_stack", [])) > 0
+        if st.button("Redo Action", key="redo_btn", disabled=not can_redo, type="primary", use_container_width=True):
+            label = redo_action()
+            if label:
+                st.session_state.last_success_msg = f"Redone: {label}"
+                st.rerun()
+    with h3:
         if st.button("Clear History", key="clear_hist", use_container_width=True):
             st.session_state.history = []
+            st.session_state.redo_stack = []
             st.session_state.last_success_msg = "History cleared."
             persist_key = st.session_state.get("_persist_key")
             if persist_key:
