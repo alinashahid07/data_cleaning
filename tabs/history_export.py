@@ -15,19 +15,21 @@ def _render_reset():
     st.subheader("Reset Data")
     st.warning("This will discard all cleaning and restore the original uploaded file.")
     if st.button("Reset to Original Data", key="reset_orig", use_container_width=True):
-        persist_key = st.session_state.get("_persist_key")
-        if persist_key:
-            try:
-                from session_persist import delete_session
-                delete_session(persist_key)
-            except Exception:
-                pass
-        st.session_state.current_df = st.session_state.original_df.copy()
-        st.session_state.selected_columns = {}
-        st.session_state.history = []
-        st.session_state.redo_stack = []
-        st.session_state["history_len"] = st.session_state.get("history_len", 0) + 1
-        st.session_state.last_success_msg = "Data reset to original."
+        # shows a spinner while the original data is restored
+        with st.spinner("Restoring original data..."):
+            persist_key = st.session_state.get("_persist_key")
+            if persist_key:
+                try:
+                    from session_persist import delete_session
+                    delete_session(persist_key)
+                except Exception:
+                    pass
+            st.session_state.current_df = st.session_state.original_df.copy()
+            st.session_state.selected_columns = {}
+            st.session_state.history = []
+            st.session_state.redo_stack = []
+            st.session_state["history_len"] = st.session_state.get("history_len", 0) + 1
+            st.session_state["_omsg"] = ("history", "Data reset to original successfully.")
         st.rerun()
 
 def _render_download(cdf):
@@ -61,6 +63,7 @@ def _render_download(cdf):
                         st.session_state.original_df.to_excel(w, index=False, sheet_name="Original Data")
                     st.session_state["_excel_bytes"] = buf.getvalue()
                     st.session_state["_excel_cache_key"] = excel_cache_key
+                    st.session_state["_omsg"] = ("history", "Excel file prepared successfully.")
                 st.rerun()
         else:
             st.download_button(
@@ -84,33 +87,46 @@ def _render_history(hist):
             f"{step['df'].shape[0]} rows by {step['df'].shape[1]} cols"
         )
     st.write("")
+    redo_stack = st.session_state.get("redo_stack", [])
+    # lists the undone steps that can still be brought back
+    if redo_stack:
+        st.write("**Available to redo:**")
+        for i, step in enumerate(reversed(redo_stack)):
+            st.write(
+                f"**Redo {len(redo_stack) - i}.** {step['label']}, "
+                f"{step['df'].shape[0]} rows by {step['df'].shape[1]} cols"
+            )
+        st.write("")
     h1, h2, h3 = st.columns(3)
     with h1:
         can_undo = len(hist) > 0
         if st.button("Undo Last Step", key="undo_btn", disabled=not can_undo, type="primary", use_container_width=True):
-            label = undo_last()
+            with st.spinner("Undoing last step..."):
+                label = undo_last()
             if label:
-                st.session_state.last_success_msg = f"Undone: {label}"
+                st.session_state["_omsg"] = ("history", f"Undone: {label}")
                 st.rerun()
     with h2:
-        can_redo = len(st.session_state.get("redo_stack", [])) > 0
+        can_redo = len(redo_stack) > 0
         if st.button("Redo Action", key="redo_btn", disabled=not can_redo, type="primary", use_container_width=True):
-            label = redo_action()
+            with st.spinner("Redoing step..."):
+                label = redo_action()
             if label:
-                st.session_state.last_success_msg = f"Redone: {label}"
+                st.session_state["_omsg"] = ("history", f"Redone: {label}")
                 st.rerun()
     with h3:
         if st.button("Clear History", key="clear_hist", use_container_width=True):
-            st.session_state.history = []
-            st.session_state.redo_stack = []
-            st.session_state.last_success_msg = "History cleared."
-            persist_key = st.session_state.get("_persist_key")
-            if persist_key:
-                try:
-                    from session_persist import delete_session
-                    delete_session(persist_key)
-                except Exception:
-                    pass
+            with st.spinner("Clearing history..."):
+                st.session_state.history = []
+                st.session_state.redo_stack = []
+                persist_key = st.session_state.get("_persist_key")
+                if persist_key:
+                    try:
+                        from session_persist import delete_session
+                        delete_session(persist_key)
+                    except Exception:
+                        pass
+                st.session_state["_omsg"] = ("history", "History cleared successfully.")
             st.rerun()
 
 def _render_pipeline_json(hist, settings):
@@ -159,30 +175,32 @@ def _render_pipeline_json(hist, settings):
 
         if uploaded_json is not None and st.session_state.get("_json_bytes"):
             if st.button("Apply pipeline", key="apply_json", type="primary", use_container_width=True):
-                try:
-                    json_content = st.session_state["_json_bytes"]
-                    original = st.session_state.current_df.copy()
-                    result, applied, skipped = import_pipeline_json(
-                        json_content,
-                        st.session_state.current_df,
-                        settings,
-                    )
-                    st.session_state.current_df = result
-                    for label in applied:
-                        commit_history(f"Replayed: {label}", original)
-                    msg_parts = [f"{len(applied)} step(s) applied."]
-                    if skipped:
-                        msg_parts.append(
-                            f"{len(skipped)} step(s) skipped (require manual column selection): "
-                            + ", ".join(skipped[:5])
-                            + ("..." if len(skipped) > 5 else "")
+                # shows a spinner while the saved steps are applied
+                with st.spinner("Applying pipeline steps..."):
+                    try:
+                        json_content = st.session_state["_json_bytes"]
+                        original = st.session_state.current_df.copy()
+                        result, applied, skipped = import_pipeline_json(
+                            json_content,
+                            st.session_state.current_df,
+                            settings,
                         )
-                    st.session_state.last_success_msg = " ".join(msg_parts)
-                    st.session_state.pop("_json_bytes", None)
-                    st.session_state.pop("_json_file_key", None)
-                    st.rerun()
-                except Exception as e:
-                    st.error(f"Could not apply pipeline: {e}")
+                        st.session_state.current_df = result
+                        for label in applied:
+                            commit_history(f"Replayed: {label}", original)
+                        msg_parts = [f"{len(applied)} step(s) applied successfully."]
+                        if skipped:
+                            msg_parts.append(
+                                f"{len(skipped)} step(s) skipped (require manual column selection): "
+                                + ", ".join(skipped[:5])
+                                + ("..." if len(skipped) > 5 else "")
+                            )
+                        st.session_state["_omsg"] = ("history", " ".join(msg_parts))
+                        st.session_state.pop("_json_bytes", None)
+                        st.session_state.pop("_json_file_key", None)
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Could not apply pipeline: {e}")
 
 def _render_python_export(hist):
     st.subheader("Export as Python Script")
@@ -224,6 +242,8 @@ def _render_report_pdf(cdf, hist, filename):
                 )
             st.session_state["_pdf_bytes"] = pdf_bytes
             st.session_state["_pdf_ready"] = True
+            st.session_state["_omsg"] = ("history", "PDF report generated successfully.")
+            st.rerun()
         except Exception as e:
             st.error(f"Could not generate PDF: {e}")
             st.session_state["_pdf_ready"] = False
@@ -242,6 +262,9 @@ def _render_report_pdf(cdf, hist, filename):
 def render(tab, cdf, settings, df_key=""):
     filename = settings.get("filename", "dataset")
     with tab:
+        # shows the success message from the last action at the top of this tab
+        if st.session_state.get("_omsg", ("",))[0] == "history":
+            st.success(st.session_state.pop("_omsg")[1])
         _render_reset()
         st.divider()
         _render_download(cdf)
