@@ -190,12 +190,14 @@ def _show_resume_dialog(stable_key: str, saved_info: dict):
         if st.button("Continue where I left off", type="primary", use_container_width=True):
             st.session_state["_resume_choice"] = "continue"
             st.session_state["_resume_stable_key"] = stable_key
-            st.rerun()
+            # reruns the whole app so the dialog closes
+            st.rerun(scope="app")
     with col2:
         if st.button("Start fresh", use_container_width=True):
             st.session_state["_resume_choice"] = "fresh"
             st.session_state["_resume_stable_key"] = stable_key
-            st.rerun()
+            # reruns the whole app so the dialog closes
+            st.rerun(scope="app")
 
 # show and immediately clear any pending success message
 def show_msg():

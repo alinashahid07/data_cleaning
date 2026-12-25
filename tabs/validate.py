@@ -7,6 +7,11 @@ def render(tab, cdf, text_cols, num_cols):
     with tab:
         st.subheader("Validation and Quality")
 
+        # shows any pending popup message from the last action
+        if "_toast" in st.session_state:
+            msg, icon = st.session_state.pop("_toast")
+            st.toast(msg, icon=icon)
+
         if text_cols:
             st.write("**Validate Email**")
             v1, v2, v3 = st.columns([5, 1.4, 1])
@@ -27,18 +32,17 @@ def render(tab, cdf, text_cols, num_cols):
                              type="primary" if n_em else "secondary", use_container_width=True):
                     try:
                         _snap = snapshot()
-                        tmp = cdf.copy()
-                        for c in st.session_state.val_selected.get("email", []):
-                            tmp = validate_email_col(tmp, c, "flag" if "Flag" in ea else "remove")
+                        with st.spinner(f"Validating emails across {len(cdf):,} rows..."):
+                            tmp = cdf.copy()
+                            for c in st.session_state.val_selected.get("email", []):
+                                tmp = validate_email_col(tmp, c, "flag" if "Flag" in ea else "remove")
                         st.session_state.current_df = tmp
                         commit_history("Validate Email", _snap)
                         st.session_state.val_selected.pop("email", None)
-                        st.session_state["_omsg"] = ("run_email", f"Email validation done on {n_em} column(s).")
+                        st.session_state["_toast"] = (f"Email validation done on {n_em} column(s).", "✅")
                         st.rerun()
                     except Exception as e:
                         st.error(str(e))
-            if st.session_state.get("_omsg", ("",))[0] == "run_email":
-                st.success(st.session_state.pop("_omsg")[1])
 
             st.divider()
             st.write("**Standardize Phone Numbers**")
@@ -52,18 +56,17 @@ def render(tab, cdf, text_cols, num_cols):
                              type="primary" if n_ph else "secondary", use_container_width=True):
                     try:
                         _snap = snapshot()
-                        tmp = cdf.copy()
-                        for c in st.session_state.val_selected.get("phone", []):
-                            tmp = validate_phone_col(tmp, c)
+                        with st.spinner(f"Standardizing phone numbers across {len(cdf):,} rows..."):
+                            tmp = cdf.copy()
+                            for c in st.session_state.val_selected.get("phone", []):
+                                tmp = validate_phone_col(tmp, c)
                         st.session_state.current_df = tmp
                         commit_history("Standardize Phone", _snap)
                         st.session_state.val_selected.pop("phone", None)
-                        st.session_state["_omsg"] = ("run_phone", f"Phone standardized in {n_ph} column(s).")
+                        st.session_state["_toast"] = (f"Phone standardized in {n_ph} column(s).", "✅")
                         st.rerun()
                     except Exception as e:
                         st.error(str(e))
-            if st.session_state.get("_omsg", ("",))[0] == "run_phone":
-                st.success(st.session_state.pop("_omsg")[1])
 
             st.divider()
             st.write("**Standardize Dates**")
@@ -83,18 +86,17 @@ def render(tab, cdf, text_cols, num_cols):
                              type="primary" if n_dt else "secondary", use_container_width=True):
                     try:
                         _snap = snapshot()
-                        tmp = cdf.copy()
-                        for c in st.session_state.val_selected.get("date", []):
-                            tmp = validate_date_col(tmp, c, output_format=date_fmt)
+                        with st.spinner(f"Standardizing dates across {len(cdf):,} rows..."):
+                            tmp = cdf.copy()
+                            for c in st.session_state.val_selected.get("date", []):
+                                tmp = validate_date_col(tmp, c, output_format=date_fmt)
                         st.session_state.current_df = tmp
                         commit_history("Standardize Dates", _snap)
                         st.session_state.val_selected.pop("date", None)
-                        st.session_state["_omsg"] = ("run_date", f"Dates standardized in {n_dt} column(s).")
+                        st.session_state["_toast"] = (f"Dates standardized in {n_dt} column(s).", "✅")
                         st.rerun()
                     except Exception as e:
                         st.error(str(e))
-            if st.session_state.get("_omsg", ("",))[0] == "run_date":
-                st.success(st.session_state.pop("_omsg")[1])
 
         if num_cols:
             st.divider()
@@ -127,9 +129,10 @@ def render(tab, cdf, text_cols, num_cols):
                     try:
                         _snap = snapshot()
                         before = len(cdf)
-                        tmp = cdf.copy()
-                        for c in st.session_state.val_selected.get("outlier", []):
-                            tmp = cap_outliers(tmp, c, method=o_method, action=o_action, threshold=o_thresh)
+                        with st.spinner(f"Checking outliers across {len(cdf):,} rows..."):
+                            tmp = cdf.copy()
+                            for c in st.session_state.val_selected.get("outlier", []):
+                                tmp = cap_outliers(tmp, c, method=o_method, action=o_action, threshold=o_thresh)
                         st.session_state.current_df = tmp
                         after = len(tmp)
                         commit_history("Cap Outliers", _snap)
@@ -137,14 +140,12 @@ def render(tab, cdf, text_cols, num_cols):
                         msg = (
                             f"Outliers capped in {n_out} column(s)."
                             if o_action == "cap"
-                            else f"Removed {before - after} outlier rows."
+                            else f"Removed {before - after:,} outlier rows."
                         )
-                        st.session_state["_omsg"] = ("run_outlier", msg)
+                        st.session_state["_toast"] = (msg, "✅")
                         st.rerun()
                     except Exception as e:
                         st.error(str(e))
-            if st.session_state.get("_omsg", ("",))[0] == "run_outlier":
-                st.success(st.session_state.pop("_omsg")[1])
 
             st.divider()
             st.write("**Validate Value Range**")
@@ -170,9 +171,10 @@ def render(tab, cdf, text_cols, num_cols):
                     try:
                         _snap = snapshot()
                         before = len(cdf)
-                        tmp = cdf.copy()
-                        for c in st.session_state.val_selected.get("range", []):
-                            tmp = validate_range(tmp, c, rng_min, rng_max, rng_act)
+                        with st.spinner(f"Checking value range across {len(cdf):,} rows..."):
+                            tmp = cdf.copy()
+                            for c in st.session_state.val_selected.get("range", []):
+                                tmp = validate_range(tmp, c, rng_min, rng_max, rng_act)
                         st.session_state.current_df = tmp
                         after = len(tmp)
                         commit_history("Validate Range", _snap)
@@ -180,11 +182,9 @@ def render(tab, cdf, text_cols, num_cols):
                         msg = (
                             f"Range flagged across {n_rng} column(s)."
                             if rng_act == "flag"
-                            else f"Removed {before - after} out of range rows."
+                            else f"Removed {before - after:,} out of range rows."
                         )
-                        st.session_state["_omsg"] = ("run_range", msg)
+                        st.session_state["_toast"] = (msg, "✅")
                         st.rerun()
                     except Exception as e:
                         st.error(str(e))
-            if st.session_state.get("_omsg", ("",))[0] == "run_range":
-                st.success(st.session_state.pop("_omsg")[1])

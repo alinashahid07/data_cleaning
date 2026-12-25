@@ -29,7 +29,7 @@ def _render_reset():
             st.session_state.history = []
             st.session_state.redo_stack = []
             st.session_state["history_len"] = st.session_state.get("history_len", 0) + 1
-            st.session_state["_omsg"] = ("history", "Data reset to original successfully.")
+            st.session_state["_toast"] = ("Data reset to original.", "✅")
         st.rerun()
 
 def _render_download(cdf):
@@ -56,14 +56,14 @@ def _render_download(cdf):
 
         if not excel_ready:
             if st.button("Prepare Excel Download", key="prep_xlsx", use_container_width=True):
-                with st.spinner("Building Excel file..."):
+                with st.spinner(f"Building Excel file across {len(cdf):,} rows..."):
                     buf = io.BytesIO()
                     with pd.ExcelWriter(buf, engine="openpyxl") as w:
                         cdf.to_excel(w, index=False, sheet_name="Cleaned Data")
                         st.session_state.original_df.to_excel(w, index=False, sheet_name="Original Data")
                     st.session_state["_excel_bytes"] = buf.getvalue()
                     st.session_state["_excel_cache_key"] = excel_cache_key
-                    st.session_state["_omsg"] = ("history", "Excel file prepared successfully.")
+                    st.session_state["_toast"] = ("Excel file ready to download.", "✅")
                 st.rerun()
         else:
             st.download_button(
@@ -104,7 +104,7 @@ def _render_history(hist):
             with st.spinner("Undoing last step..."):
                 label = undo_last()
             if label:
-                st.session_state["_omsg"] = ("history", f"Undone: {label}")
+                st.session_state["_toast"] = (f"Undone: {label}", "↩️")
                 st.rerun()
     with h2:
         can_redo = len(redo_stack) > 0
@@ -112,7 +112,7 @@ def _render_history(hist):
             with st.spinner("Redoing step..."):
                 label = redo_action()
             if label:
-                st.session_state["_omsg"] = ("history", f"Redone: {label}")
+                st.session_state["_toast"] = (f"Redone: {label}", "↪️")
                 st.rerun()
     with h3:
         if st.button("Clear History", key="clear_hist", use_container_width=True):
@@ -126,7 +126,7 @@ def _render_history(hist):
                         delete_session(persist_key)
                     except Exception:
                         pass
-                st.session_state["_omsg"] = ("history", "History cleared successfully.")
+                st.session_state["_toast"] = ("History cleared.", "🗑️")
             st.rerun()
 
 def _render_pipeline_json(hist, settings):
@@ -188,14 +188,14 @@ def _render_pipeline_json(hist, settings):
                         st.session_state.current_df = result
                         for label in applied:
                             commit_history(f"Replayed: {label}", original)
-                        msg_parts = [f"{len(applied)} step(s) applied successfully."]
+                        msg_parts = [f"{len(applied)} step(s) applied."]
                         if skipped:
                             msg_parts.append(
                                 f"{len(skipped)} step(s) skipped (require manual column selection): "
                                 + ", ".join(skipped[:5])
                                 + ("..." if len(skipped) > 5 else "")
                             )
-                        st.session_state["_omsg"] = ("history", " ".join(msg_parts))
+                        st.session_state["_toast"] = (" ".join(msg_parts), "✅")
                         st.session_state.pop("_json_bytes", None)
                         st.session_state.pop("_json_file_key", None)
                         st.rerun()
@@ -233,7 +233,7 @@ def _render_report_pdf(cdf, hist, filename):
 
     if st.button("Generate Report", key="gen_pdf", type="primary", use_container_width=True):
         try:
-            with st.spinner("Building report..."):
+            with st.spinner(f"Building report across {len(cdf):,} rows..."):
                 pdf_bytes = build_report_pdf(
                     original_df=st.session_state.original_df,
                     cleaned_df=cdf,
@@ -242,7 +242,7 @@ def _render_report_pdf(cdf, hist, filename):
                 )
             st.session_state["_pdf_bytes"] = pdf_bytes
             st.session_state["_pdf_ready"] = True
-            st.session_state["_omsg"] = ("history", "PDF report generated successfully.")
+            st.session_state["_toast"] = ("PDF report ready to download.", "✅")
             st.rerun()
         except Exception as e:
             st.error(f"Could not generate PDF: {e}")
@@ -262,9 +262,10 @@ def _render_report_pdf(cdf, hist, filename):
 def render(tab, cdf, settings, df_key=""):
     filename = settings.get("filename", "dataset")
     with tab:
-        # shows the success message from the last action at the top of this tab
-        if st.session_state.get("_omsg", ("",))[0] == "history":
-            st.success(st.session_state.pop("_omsg")[1])
+        # shows any pending popup message from the last action
+        if "_toast" in st.session_state:
+            msg, icon = st.session_state.pop("_toast")
+            st.toast(msg, icon=icon)
         _render_reset()
         st.divider()
         _render_download(cdf)
