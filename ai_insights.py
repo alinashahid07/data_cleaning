@@ -121,7 +121,7 @@ def _call_gemini(df):
     )
 
     try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
+        with urllib.request.urlopen(req, timeout=30) as resp:
             body = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         error_body = e.read().decode("utf-8")
@@ -158,17 +158,23 @@ def get_ai_insights(df, file_id):
     return result, None
 
 # renders the ai summary in the overview tab
-# never triggers the api call, only reads from cache
-# the actual api call is made in app.py after all tabs render
+# shows the cached summary or a button so the user asks for it on demand
+# one gemini call fills both this tab and the guide tab
 def render_summary(df, file_id):
     cache_key = f"ai_insights_{file_id}"
     insights = st.session_state.get(cache_key)
 
-    if not insights:
-        # still loading, show a subtle placeholder, not a spinner
-        st.caption("AI summary loading...")
+    if insights:
+        summary = insights.get("summary", "")
+        if summary:
+            st.info(f"**AI Summary:** {summary}")
         return
 
-    summary = insights.get("summary", "")
-    if summary:
-        st.info(f"**AI Summary:** {summary}")
+    # the api is not called on page load because that blocks every tab
+    if st.button("Generate AI Summary", key="gen_summary_btn", use_container_width=True):
+        with st.spinner("Generating AI summary..."):
+            result, err = get_ai_insights(df, file_id)
+        if err or not result:
+            st.caption("AI summary unavailable.")
+            return
+        st.rerun()

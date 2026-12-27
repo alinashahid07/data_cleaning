@@ -1,5 +1,5 @@
 import streamlit as st
-
+from ai_insights import get_ai_insights
 GUIDE_ITEMS = [
     {
         "tab": "Upload",
@@ -111,17 +111,24 @@ GUIDE_ITEMS = [
 def _init_guide():
     if "guide_checked" not in st.session_state:
         st.session_state.guide_checked = set()
-
 def _render_ai_section(cdf, file_id):
     st.markdown("## AI Analysis")
     st.caption("AI has read your specific data and tells you exactly what to fix and how.")
 
-    # never trigger the api call here, app.py handles that after all tabs render
+    # uses the cached result first so it renders instantly
     cache_key = f"ai_insights_{file_id}"
     insights = st.session_state.get(cache_key)
 
     if not insights:
-        st.caption("AI analysis loading...")
+        # one click fills both this tab and the overview summary
+        st.write("")
+        if st.button("Analyse my data", key="ai_analyse_btn", type="primary", use_container_width=True):
+            with st.spinner("Analysing your data..."):
+                insights, err = get_ai_insights(cdf, file_id)
+            if err or not insights:
+                st.caption("AI analysis unavailable right now.")
+                return
+            st.rerun()
         return
 
     summary = insights.get("summary", "")
@@ -150,7 +157,6 @@ def _render_ai_section(cdf, file_id):
             if shortcut:
                 st.caption(shortcut)
             st.divider()
-
 def _render_general_guide():
     checked = st.session_state.guide_checked
 

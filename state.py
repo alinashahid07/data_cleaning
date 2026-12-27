@@ -71,6 +71,12 @@ def maybe_reset_on_new_upload(file_id):
         st.session_state["conversion_threshold_val"] = 60
         st.rerun()
 
+# shows the pending resume message while the session loads
+def show_resume_spinner_if_pending():
+    msg = st.session_state.get("_resume_loading_msg")
+    if msg:
+        st.info(msg)
+
 # set up session state for the loaded dataframe
 def init_state(df, load_key, file_bytes: bytes = b"", filename: str = ""):
     """
@@ -102,6 +108,8 @@ def init_state(df, load_key, file_bytes: bytes = b"", filename: str = ""):
         # keep current_df_key in sync whenever df changes after a clean op
         # make_df_key only hashes a tiny sample so this is cheap
         st.session_state["current_df_key"] = make_df_key(st.session_state.current_df)
+        # clears the loading message once the data is ready
+        st.session_state.pop("_resume_loading_msg", None)
         return
 
     cleanup_old_sessions()
@@ -125,6 +133,7 @@ def init_state(df, load_key, file_bytes: bytes = b"", filename: str = ""):
         if saved:
             st.session_state.pop("_resume_choice", None)
             st.session_state.pop("_resume_stable_key", None)
+            st.session_state.pop("_resume_loading_msg", None)
             orig_df = saved["original_df"]
             curr_df = saved["current_df"]
             df_key = make_df_key(curr_df)
@@ -153,6 +162,7 @@ def init_state(df, load_key, file_bytes: bytes = b"", filename: str = ""):
         delete_session(stable_key)
         st.session_state.pop("_resume_choice", None)
         st.session_state.pop("_resume_stable_key", None)
+        st.session_state.pop("_resume_loading_msg", None)
 
     df_key = make_df_key(df)
     st.session_state.update({
@@ -190,12 +200,16 @@ def _show_resume_dialog(stable_key: str, saved_info: dict):
         if st.button("Continue where I left off", type="primary", use_container_width=True):
             st.session_state["_resume_choice"] = "continue"
             st.session_state["_resume_stable_key"] = stable_key
+            # stores a message to show while the session loads
+            st.session_state["_resume_loading_msg"] = "Loading your previous session..."
             # reruns the whole app so the dialog closes
             st.rerun(scope="app")
     with col2:
         if st.button("Start fresh", use_container_width=True):
             st.session_state["_resume_choice"] = "fresh"
             st.session_state["_resume_stable_key"] = stable_key
+            # stores a message to show while the new session starts
+            st.session_state["_resume_loading_msg"] = "Starting a fresh session..."
             # reruns the whole app so the dialog closes
             st.rerun(scope="app")
 
